@@ -1,0 +1,1168 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <!-- Configuração de viewport para responsividade em celulares, tablets e desktops -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta charset="UTF-8">
+  <title>Relógio de LED — Tela Sempre Ativa</title>
+  <!-- Carrega o Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Carrega fontes para interface e leitura auxiliar -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Variáveis CSS dinâmicas para cor e intensidade manual do brilho de LED */
+    :root {
+      --led-color: #22d3ee;
+      --led-glow-soft: rgba(34, 211, 238, 0.32);
+      --led-glow-strong: rgba(34, 211, 238, 0.72);
+      --led-off-segment: rgba(255, 255, 255, 0.045);
+      --led-user-opacity: 1;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      min-height: 100dvh;
+      background-color: #05070a;
+      color: #f8fafc;
+      font-family: 'Inter', sans-serif;
+      overflow-x: hidden;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    /* Intensidade controlada exclusivamente pelo usuário (sem escurecimento automático) */
+    #led-display-brightness-wrapper {
+      opacity: var(--led-user-opacity);
+      transition: opacity 0.15s ease;
+    }
+
+    /* Display digital realista de 7 segmentos em SVG */
+    .seven-seg-digit {
+      display: inline-block;
+      width: clamp(3.3rem, 15.5vw, 10.5rem);
+      height: clamp(6rem, 28vw, 18.5rem);
+      overflow: visible;
+    }
+
+    .seven-seg-digit-sm {
+      display: inline-block;
+      width: clamp(1.35rem, 5.2vw, 3.4rem);
+      height: clamp(2.4rem, 9.4vw, 6.1rem);
+      overflow: visible;
+    }
+
+    .seg-shape {
+      fill: var(--led-off-segment);
+      transition: fill 0.12s ease, filter 0.12s ease;
+    }
+
+    .seg-shape.on {
+      fill: var(--led-color);
+      filter: drop-shadow(0 0 6px var(--led-glow-soft)) drop-shadow(0 0 14px var(--led-glow-strong));
+    }
+
+    .led-secondary {
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--led-color);
+      text-shadow: 0 0 14px var(--led-glow-soft);
+      font-variant-numeric: tabular-nums;
+      transition: color 0.2s ease, text-shadow 0.2s ease;
+    }
+
+    /* Pulsação dos pontos LED do separador */
+    @keyframes blinkColon {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0.25; }
+    }
+
+    .led-colon-dots {
+      animation: blinkColon 1s infinite;
+    }
+
+    .led-colon-dot {
+      background-color: var(--led-color);
+      box-shadow: 0 0 10px var(--led-glow-soft), 0 0 22px var(--led-glow-strong);
+      transition: background-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    /* Grade sutil de painel de LED */
+    .led-matrix-bg {
+      background-image:
+        radial-gradient(circle at 50% 45%, var(--led-glow-soft) 0%, rgba(5, 7, 10, 0) 62%),
+        linear-gradient(to right, rgba(255, 255, 255, 0.018) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.018) 1px, transparent 1px);
+      background-size: 100% 100%, 24px 24px, 24px 24px;
+    }
+
+    /* Vídeo 1x1 pixel invisível que impede suspensão da tela no Android/iOS */
+    #keepAwakeVideo {
+      position: fixed;
+      width: 1px;
+      height: 1px;
+      bottom: 0;
+      right: 0;
+      opacity: 0.01;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    /* Controle deslizante de brilho manual */
+    input[type="range"].led-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 8px;
+      border-radius: 9999px;
+      background: rgba(148, 163, 184, 0.24);
+      outline: none;
+    }
+
+    input[type="range"].led-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 22px;
+      height: 22px;
+      border-radius: 9999px;
+      background: var(--led-color);
+      box-shadow: 0 0 12px var(--led-glow-strong);
+      cursor: pointer;
+      border: 2px solid #090d16;
+    }
+
+    input[type="range"].led-slider::-moz-range-thumb {
+      width: 22px;
+      height: 22px;
+      border-radius: 9999px;
+      background: var(--led-color);
+      box-shadow: 0 0 12px var(--led-glow-strong);
+      cursor: pointer;
+      border: 2px solid #090d16;
+    }
+  </style>
+</head>
+<body class="led-matrix-bg min-h-dvh flex flex-col justify-between relative">
+  <!-- Barra superior com indicador claro de "Tela Sempre Ativa", Tela Cheia e Ajustes -->
+  <header class="relative z-20 w-full px-4 sm:px-6 pt-4 pb-2 flex items-center justify-between gap-2 sm:gap-3">
+    <!-- Indicador permanente de proteção dupla de tela -->
+    <button
+      id="wakeLockStatusBtn"
+      type="button"
+      class="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-slate-900/90 hover:bg-slate-800 active:scale-[0.99] border border-emerald-500/40 backdrop-blur-md text-xs sm:text-sm font-semibold text-emerald-300 transition-all shadow-lg"
+      aria-label="Reforçar proteção de Tela Sempre Ativa"
+    >
+      <span id="wakeDot" class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399] animate-pulse"></span>
+      <span id="wakeStatusText">Tela Sempre Ativa</span>
+    </button>
+
+    <!-- Botões de Tela Cheia e Ajustes -->
+    <div class="flex items-center gap-2">
+      <button
+        id="fullscreenBtn"
+        type="button"
+        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-slate-900/85 hover:bg-slate-800/95 active:scale-[0.99] border border-slate-700/70 backdrop-blur-md text-xs sm:text-sm font-medium text-slate-200 transition-all shadow-lg"
+        aria-label="Alternar modo tela cheia"
+      >
+        <svg id="fullscreenIcon" class="w-4 h-4 text-cyan-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"></path>
+        </svg>
+        <span id="fullscreenBtnLabel">Tela Cheia</span>
+      </button>
+
+      <button
+        id="toggleControlsBtn"
+        type="button"
+        class="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-slate-900/85 hover:bg-slate-800/95 active:scale-[0.99] border border-slate-700/70 backdrop-blur-md text-xs sm:text-sm font-semibold text-white transition-all shadow-lg"
+        aria-expanded="false"
+        aria-controls="controlsDrawer"
+      >
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+        </svg>
+        <span>Ajustes</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Banner de feedback interno (substitui alert/confirm nativos) -->
+  <div id="statusToastContainer" class="relative z-20 w-full px-4 sm:px-6 pointer-events-none flex justify-center">
+    <div
+      id="statusToast"
+      role="status"
+      aria-live="polite"
+      class="hidden pointer-events-auto max-w-xl w-full rounded-2xl bg-slate-900/95 border border-slate-700/80 backdrop-blur-md px-4 py-3 text-xs sm:text-sm text-slate-200 shadow-xl flex items-center justify-between gap-3"
+    >
+      <p id="statusToastMessage" class="leading-relaxed"></p>
+      <button
+        id="closeToastBtn"
+        type="button"
+        class="shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+        aria-label="Fechar aviso"
+      >
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"></path>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Mostrador principal do relógio de LED 7 segmentos -->
+  <main class="relative z-10 flex-1 flex flex-col items-center justify-center px-3 sm:px-8 py-6 text-center">
+    <div
+      id="led-display-brightness-wrapper"
+      class="w-full max-w-6xl rounded-3xl sm:rounded-[2.5rem] bg-slate-950/75 border border-slate-800/80 backdrop-blur-sm px-3 py-8 sm:px-10 sm:py-14 shadow-2xl"
+    >
+      <!-- Dia da semana e data completa em português -->
+      <div class="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 mb-5 sm:mb-8">
+        <span id="dayOfWeekDisplay" class="led-secondary uppercase tracking-[0.22em] text-sm sm:text-xl md:text-2xl font-bold">
+          DOMINGO
+        </span>
+        <span class="text-slate-600 font-bold select-none">•</span>
+        <span id="dateDisplay" class="led-secondary tracking-[0.12em] text-sm sm:text-xl md:text-2xl font-semibold">
+          13 DE DEZEMBRO DE 2026
+        </span>
+      </div>
+
+      <!-- Dígitos LED 7 segmentos: Horas : Minutos + Segundos & AM/PM -->
+      <div class="flex items-center justify-center gap-1.5 sm:gap-3 md:gap-4 select-none">
+        <!-- Horas (2 dígitos de 7 segmentos) -->
+        <div class="flex items-center gap-1.5 sm:gap-3" aria-label="Horas">
+          <div id="hourTens" class="seven-seg-digit"></div>
+          <div id="hourOnes" class="seven-seg-digit"></div>
+        </div>
+
+        <!-- Separador de dois pontos LED -->
+        <div class="led-colon-dots flex flex-col items-center justify-center gap-4 sm:gap-7 md:gap-9 px-1 sm:px-2" aria-hidden="true">
+          <span class="led-colon-dot w-2.5 h-2.5 sm:w-4 sm:h-4 md:w-5 md:h-5 rounded-full"></span>
+          <span class="led-colon-dot w-2.5 h-2.5 sm:w-4 sm:h-4 md:w-5 md:h-5 rounded-full"></span>
+        </div>
+
+        <!-- Minutos (2 dígitos de 7 segmentos) -->
+        <div class="flex items-center gap-1.5 sm:gap-3" aria-label="Minutos">
+          <div id="minTens" class="seven-seg-digit"></div>
+          <div id="minOnes" class="seven-seg-digit"></div>
+        </div>
+
+        <!-- Coluna lateral: indicador AM/PM e Segundos (2 dígitos menores de 7 segmentos) -->
+        <div class="flex flex-col items-start justify-between ml-1.5 sm:ml-4 self-stretch py-1 sm:py-3">
+          <span
+            id="ampmDisplay"
+            class="led-secondary text-xs sm:text-lg md:text-2xl font-bold tracking-widest uppercase opacity-0 transition-opacity"
+          >
+            AM
+          </span>
+          <div class="flex items-center gap-1 sm:gap-1.5" aria-label="Segundos">
+            <div id="secTens" class="seven-seg-digit-sm"></div>
+            <div id="secOnes" class="seven-seg-digit-sm"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Barra de status da proteção dupla de tela -->
+      <div class="mt-7 sm:mt-10 flex flex-wrap items-center justify-center gap-2 text-[11px] sm:text-xs text-slate-300">
+        <span id="wakeMethodBadge" class="px-3 py-1 rounded-full bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 font-medium">
+          Proteção Dupla Ativa: Wake Lock + Vídeo Contínuo
+        </span>
+        <span class="hidden sm:inline text-slate-600">|</span>
+        <span class="text-slate-400">Sem bloqueio ou escurecimento automático</span>
+      </div>
+    </div>
+  </main>
+
+  <!-- Painel expansível de personalização (apenas controles manuais do usuário) -->
+  <section
+    id="controlsDrawer"
+    class="relative z-20 w-full px-3 sm:px-6 pb-5 hidden"
+    aria-label="Configurações do relógio de LED"
+  >
+    <div class="max-w-4xl mx-auto rounded-3xl bg-slate-900/95 border border-slate-700/80 backdrop-blur-xl p-4 sm:p-6 shadow-2xl space-y-6">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h2 class="text-sm sm:text-base font-semibold text-white tracking-wide">
+          Personalização do Display LED
+        </h2>
+        <button
+          id="closeDrawerBtn"
+          type="button"
+          class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+          aria-label="Fechar painel de ajustes"
+        >
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
+        <!-- Seleção de Cor do LED -->
+        <div class="space-y-2.5">
+          <label class="block text-xs sm:text-sm font-medium text-slate-300">
+            Cor do LED
+          </label>
+          <div class="grid grid-cols-5 gap-2">
+            <button
+              type="button"
+              data-color="red"
+              class="color-btn flex flex-col items-center gap-1.5 p-2.5 rounded-2xl bg-slate-950/70 border border-slate-800 hover:border-slate-500 transition-all"
+            >
+              <span class="w-5 h-5 rounded-full bg-red-500 shadow-[0_0_12px_rgba(239,68,68,0.8)]"></span>
+              <span class="text-[11px] font-medium text-slate-300">Vermelho</span>
+            </button>
+
+            <button
+              type="button"
+              data-color="green"
+              class="color-btn flex flex-col items-center gap-1.5 p-2.5 rounded-2xl bg-slate-950/70 border border-slate-800 hover:border-slate-500 transition-all"
+            >
+              <span class="w-5 h-5 rounded-full bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.8)]"></span>
+              <span class="text-[11px] font-medium text-slate-300">Verde</span>
+            </button>
+
+            <button
+              type="button"
+              data-color="cyan"
+              class="color-btn flex flex-col items-center gap-1.5 p-2.5 rounded-2xl bg-slate-950/70 border border-cyan-400 ring-2 ring-cyan-400/40 transition-all"
+            >
+              <span class="w-5 h-5 rounded-full bg-cyan-400 shadow-[0_0_12px_rgba(34,211,238,0.8)]"></span>
+              <span class="text-[11px] font-medium text-slate-300">Ciano</span>
+            </button>
+
+            <button
+              type="button"
+              data-color="amber"
+              class="color-btn flex flex-col items-center gap-1.5 p-2.5 rounded-2xl bg-slate-950/70 border border-slate-800 hover:border-slate-500 transition-all"
+            >
+              <span class="w-5 h-5 rounded-full bg-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.8)]"></span>
+              <span class="text-[11px] font-medium text-slate-300">Âmbar</span>
+            </button>
+
+            <button
+              type="button"
+              data-color="white"
+              class="color-btn flex flex-col items-center gap-1.5 p-2.5 rounded-2xl bg-slate-950/70 border border-slate-800 hover:border-slate-500 transition-all"
+            >
+              <span class="w-5 h-5 rounded-full bg-slate-100 shadow-[0_0_12px_rgba(248,250,252,0.8)]"></span>
+              <span class="text-[11px] font-medium text-slate-300">Branco</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Controle Manual de Brilho (somente alterado pelo usuário) -->
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <label for="brightnessSlider" class="text-xs sm:text-sm font-medium text-slate-300">
+              Brilho Manual do LED
+            </label>
+            <span id="brightnessValueLabel" class="font-mono text-xs sm:text-sm font-semibold text-slate-200">
+              100%
+            </span>
+          </div>
+          <input
+            id="brightnessSlider"
+            type="range"
+            min="25"
+            max="100"
+            value="100"
+            class="led-slider"
+          />
+          <div class="flex items-center justify-between gap-2 pt-1">
+            <button
+              id="brightness40Btn"
+              type="button"
+              class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition-colors"
+            >
+              Suave (40%)
+            </button>
+            <button
+              id="brightness70Btn"
+              type="button"
+              class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition-colors"
+            >
+              Médio (70%)
+            </button>
+            <button
+              id="brightnessFullBtn"
+              type="button"
+              class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition-colors"
+            >
+              Máximo (100%)
+            </button>
+          </div>
+        </div>
+
+        <!-- Formato 12h / 24h -->
+        <div class="flex items-center justify-between p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800">
+          <div>
+            <p class="text-xs sm:text-sm font-semibold text-white">Formato de Hora</p>
+            <p class="text-xs text-slate-400">Alternar entre 24 horas e 12 horas (AM/PM)</p>
+          </div>
+          <button
+            id="format12hToggleBtn"
+            type="button"
+            class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs sm:text-sm font-bold text-white transition-all min-w-[84px]"
+          >
+            24H
+          </button>
+        </div>
+
+        <!-- Status detalhado da Proteção Dupla de Tela -->
+        <div class="flex items-center justify-between p-3.5 rounded-2xl bg-slate-950/60 border border-emerald-500/30 gap-3">
+          <div>
+            <p class="text-xs sm:text-sm font-semibold text-emerald-300">Tela Sempre Ativa (Forçado)</p>
+            <p id="wakeDetailText" class="text-xs text-slate-400">
+              Wake Lock + Vídeo 1x1 em loop contínuo ativos
+            </p>
+          </div>
+          <button
+            id="reinforceWakeBtn"
+            type="button"
+            class="shrink-0 px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/60 text-xs font-bold text-emerald-300 transition-all"
+          >
+            Reforçar Agora
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Vídeo 1x1 pixel mudo em loop contínuo (gerado dinamicamente via JS como fallback garantido) -->
+  <video
+    id="keepAwakeVideo"
+    muted
+    loop
+    playsinline
+    webkit-playsinline
+    preload="auto"
+    aria-hidden="true"
+  ></video>
+
+  <script>
+    /**
+     * Relógio de LED Digital 7 Segmentos com Proteção Dupla Permanente de Tela
+     *
+     * Camadas de proteção para impedir que o celular apague a tela:
+     * 1. Screen Wake Lock API (`navigator.wakeLock.request('screen')`) solicitada
+     *    automaticamente no carregamento, em `visibilitychange` e a cada toque/clique.
+     * 2. Vídeo 1x1 pixel invisível, mudo e em loop contínuo gerado dinamicamente em
+     *    JavaScript (via Canvas + MediaRecorder para WebM/MP4 Blob com fallback MP4 em
+     *    memória), impedindo que Android, iOS Safari e WebViews suspendam a tela.
+     *
+     * Nenhum escurecimento automático ou modo de economia por inatividade é aplicado.
+     */
+    (function () {
+      const LED_PALETTES = {
+        red: {
+          color: '#ff3b30',
+          glowSoft: 'rgba(255, 59, 48, 0.30)',
+          glowStrong: 'rgba(255, 59, 48, 0.72)',
+          label: 'Vermelho'
+        },
+        green: {
+          color: '#22ff66',
+          glowSoft: 'rgba(34, 255, 102, 0.28)',
+          glowStrong: 'rgba(34, 255, 102, 0.70)',
+          label: 'Verde'
+        },
+        cyan: {
+          color: '#22d3ee',
+          glowSoft: 'rgba(34, 211, 238, 0.32)',
+          glowStrong: 'rgba(34, 211, 238, 0.72)',
+          label: 'Ciano'
+        },
+        amber: {
+          color: '#ffb020',
+          glowSoft: 'rgba(255, 176, 32, 0.30)',
+          glowStrong: 'rgba(255, 176, 32, 0.72)',
+          label: 'Âmbar'
+        },
+        white: {
+          color: '#f8fafc',
+          glowSoft: 'rgba(248, 250, 252, 0.28)',
+          glowStrong: 'rgba(248, 250, 252, 0.68)',
+          label: 'Branco'
+        }
+      };
+
+      // Mapeamento clássico dos 7 segmentos (a, b, c, d, e, f, g) para dígitos 0-9
+      const DIGIT_SEGMENTS = {
+        '0': ['a', 'b', 'c', 'd', 'e', 'f'],
+        '1': ['b', 'c'],
+        '2': ['a', 'b', 'g', 'e', 'd'],
+        '3': ['a', 'b', 'g', 'c', 'd'],
+        '4': ['f', 'g', 'b', 'c'],
+        '5': ['a', 'f', 'g', 'c', 'd'],
+        '6': ['a', 'f', 'g', 'e', 'c', 'd'],
+        '7': ['a', 'b', 'c'],
+        '8': ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
+        '9': ['a', 'b', 'c', 'd', 'f', 'g']
+      };
+
+      const STORAGE_KEY = 'led_clock_always_on_v2';
+
+      const state = {
+        color: 'cyan',
+        brightness: 100, // Controle exclusivamente manual (25 a 100)
+        use12Hour: false,
+        wakeLockSentinel: null,
+        wakeLockSupported: 'wakeLock' in navigator && typeof navigator.wakeLock?.request === 'function',
+        wakeLockActive: false,
+        videoPlaying: false,
+        videoBlobUrl: null,
+        controlsOpen: false
+      };
+
+      const dom = {
+        hourTens: document.getElementById('hourTens'),
+        hourOnes: document.getElementById('hourOnes'),
+        minTens: document.getElementById('minTens'),
+        minOnes: document.getElementById('minOnes'),
+        secTens: document.getElementById('secTens'),
+        secOnes: document.getElementById('secOnes'),
+        ampmDisplay: document.getElementById('ampmDisplay'),
+        dayOfWeekDisplay: document.getElementById('dayOfWeekDisplay'),
+        dateDisplay: document.getElementById('dateDisplay'),
+        brightnessSlider: document.getElementById('brightnessSlider'),
+        brightnessValueLabel: document.getElementById('brightnessValueLabel'),
+        brightness40Btn: document.getElementById('brightness40Btn'),
+        brightness70Btn: document.getElementById('brightness70Btn'),
+        brightnessFullBtn: document.getElementById('brightnessFullBtn'),
+        format12hToggleBtn: document.getElementById('format12hToggleBtn'),
+        wakeLockStatusBtn: document.getElementById('wakeLockStatusBtn'),
+        reinforceWakeBtn: document.getElementById('reinforceWakeBtn'),
+        wakeDot: document.getElementById('wakeDot'),
+        wakeStatusText: document.getElementById('wakeStatusText'),
+        wakeDetailText: document.getElementById('wakeDetailText'),
+        wakeMethodBadge: document.getElementById('wakeMethodBadge'),
+        fullscreenBtn: document.getElementById('fullscreenBtn'),
+        fullscreenBtnLabel: document.getElementById('fullscreenBtnLabel'),
+        toggleControlsBtn: document.getElementById('toggleControlsBtn'),
+        closeDrawerBtn: document.getElementById('closeDrawerBtn'),
+        controlsDrawer: document.getElementById('controlsDrawer'),
+        colorButtons: document.querySelectorAll('.color-btn'),
+        statusToast: document.getElementById('statusToast'),
+        statusToastMessage: document.getElementById('statusToastMessage'),
+        closeToastBtn: document.getElementById('closeToastBtn'),
+        keepAwakeVideo: document.getElementById('keepAwakeVideo')
+      };
+
+      let toastTimeoutId = null;
+
+      /**
+       * Cria o SVG de um dígito realista de 7 segmentos dentro do contêiner alvo.
+       */
+      function mountSevenSegmentSVG(container) {
+        if (!container) return;
+        container.innerHTML = `
+          <svg viewBox="0 0 110 200" class="w-full h-full overflow-visible" aria-hidden="true">
+            <!-- Segmento A (topo) -->
+            <polygon data-seg="a" class="seg-shape" points="20,10 90,10 78,24 32,24" />
+            <!-- Segmento B (superior direito) -->
+            <polygon data-seg="b" class="seg-shape" points="94,14 102,26 98,90 88,96 80,86 84,28" />
+            <!-- Segmento C (inferior direito) -->
+            <polygon data-seg="c" class="seg-shape" points="88,104 96,112 92,174 82,186 74,172 78,114" />
+            <!-- Segmento D (base) -->
+            <polygon data-seg="d" class="seg-shape" points="24,176 70,176 80,190 12,190" />
+            <!-- Segmento E (inferior esquerdo) -->
+            <polygon data-seg="e" class="seg-shape" points="14,112 24,104 32,114 28,172 16,186 10,174" />
+            <!-- Segmento F (superior esquerdo) -->
+            <polygon data-seg="f" class="seg-shape" points="20,14 30,28 26,86 16,96 8,90 12,26" />
+            <!-- Segmento G (central) -->
+            <polygon data-seg="g" class="seg-shape" points="22,99 32,91 76,91 84,99 74,107 30,107" />
+          </svg>
+        `;
+      }
+
+      /**
+       * Atualiza os segmentos acesos de um dígito (0-9).
+       */
+      function renderDigit(container, char) {
+        if (!container) return;
+        if (container.dataset.currentChar === char) return;
+        container.dataset.currentChar = char;
+
+        const activeSegments = DIGIT_SEGMENTS[char] || [];
+        const shapes = container.querySelectorAll('.seg-shape');
+        shapes.forEach((shape) => {
+          const segName = shape.getAttribute('data-seg');
+          if (activeSegments.includes(segName)) {
+            shape.classList.add('on');
+          } else {
+            shape.classList.remove('on');
+          }
+        });
+      }
+
+      /**
+       * Exibe aviso interno temporário sem utilizar alert() ou confirm().
+       */
+      function showStatusMessage(message, durationMs = 3500) {
+        try {
+          if (!dom.statusToast || !dom.statusToastMessage) return;
+          dom.statusToastMessage.textContent = message;
+          dom.statusToast.classList.remove('hidden');
+
+          if (toastTimeoutId) clearTimeout(toastTimeoutId);
+          if (durationMs > 0) {
+            toastTimeoutId = setTimeout(hideStatusMessage, durationMs);
+          }
+        } catch (err) {
+          console.error('Erro ao exibir mensagem:', err);
+        }
+      }
+
+      function hideStatusMessage() {
+        if (toastTimeoutId) {
+          clearTimeout(toastTimeoutId);
+          toastTimeoutId = null;
+        }
+        if (dom.statusToast) dom.statusToast.classList.add('hidden');
+      }
+
+      /**
+       * Salva preferências manuais no localStorage.
+       */
+      function savePreferences() {
+        try {
+          localStorage.setItem(
+            STORAGE_KEY,
+            JSON.stringify({
+              color: state.color,
+              brightness: state.brightness,
+              use12Hour: state.use12Hour
+            })
+          );
+        } catch (err) {
+          // Ignora indisponibilidade de storage
+        }
+      }
+
+      /**
+       * Carrega preferências salvas anteriormente (sempre iniciando com brilho visível).
+       */
+      function loadPreferences() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return;
+          const parsed = JSON.parse(raw);
+
+          if (parsed.color && LED_PALETTES[parsed.color]) {
+            state.color = parsed.color;
+          }
+          if (typeof parsed.brightness === 'number') {
+            state.brightness = Math.min(100, Math.max(25, parsed.brightness));
+          }
+          if (typeof parsed.use12Hour === 'boolean') {
+            state.use12Hour = parsed.use12Hour;
+          }
+        } catch (err) {
+          // Mantém padrões
+        }
+      }
+
+      /**
+       * Aplica a cor selecionada ao display LED.
+       */
+      function applyColorTheme(colorKey) {
+        const palette = LED_PALETTES[colorKey] || LED_PALETTES.cyan;
+        state.color = colorKey in LED_PALETTES ? colorKey : 'cyan';
+
+        const root = document.documentElement;
+        root.style.setProperty('--led-color', palette.color);
+        root.style.setProperty('--led-glow-soft', palette.glowSoft);
+        root.style.setProperty('--led-glow-strong', palette.glowStrong);
+
+        dom.colorButtons.forEach((btn) => {
+          const isSelected = btn.dataset.color === state.color;
+          if (isSelected) {
+            btn.classList.remove('border-slate-800');
+            btn.classList.add('border-white', 'ring-2', 'ring-white/40');
+          } else {
+            btn.classList.remove('border-white', 'ring-2', 'ring-white/40');
+            btn.classList.add('border-slate-800');
+          }
+        });
+
+        savePreferences();
+      }
+
+      /**
+       * Aplica exclusivamente o brilho manual escolhido pelo usuário (sem dimming automático).
+       */
+      function applyManualBrightness() {
+        const clamped = Math.min(100, Math.max(25, state.brightness));
+        state.brightness = clamped;
+
+        const opacityValue = (clamped / 100).toFixed(2);
+        document.documentElement.style.setProperty('--led-user-opacity', opacityValue);
+
+        if (dom.brightnessSlider) {
+          dom.brightnessSlider.value = String(clamped);
+        }
+        if (dom.brightnessValueLabel) {
+          dom.brightnessValueLabel.textContent = `${clamped}%`;
+        }
+
+        savePreferences();
+      }
+
+      function sync12hButton() {
+        if (dom.format12hToggleBtn) {
+          dom.format12hToggleBtn.textContent = state.use12Hour ? '12H' : '24H';
+        }
+      }
+
+      function pad2(num) {
+        return String(num).padStart(2, '0');
+      }
+
+      /**
+       * Atualiza os dígitos de 7 segmentos e a data completa em português.
+       */
+      function updateClock() {
+        const now = new Date();
+        let hours = now.getHours();
+        const minutes = now.getMinutes();
+        const seconds = now.getSeconds();
+
+        if (state.use12Hour) {
+          const isPM = hours >= 12;
+          if (dom.ampmDisplay) {
+            dom.ampmDisplay.textContent = isPM ? 'PM' : 'AM';
+            dom.ampmDisplay.classList.remove('opacity-0');
+            dom.ampmDisplay.classList.add('opacity-100');
+          }
+          hours = hours % 12;
+          if (hours === 0) hours = 12;
+        } else if (dom.ampmDisplay) {
+          dom.ampmDisplay.classList.remove('opacity-100');
+          dom.ampmDisplay.classList.add('opacity-0');
+        }
+
+        const hStr = pad2(hours);
+        const mStr = pad2(minutes);
+        const sStr = pad2(seconds);
+
+        renderDigit(dom.hourTens, hStr[0]);
+        renderDigit(dom.hourOnes, hStr[1]);
+        renderDigit(dom.minTens, mStr[0]);
+        renderDigit(dom.minOnes, mStr[1]);
+        renderDigit(dom.secTens, sStr[0]);
+        renderDigit(dom.secOnes, sStr[1]);
+
+        const weekdayRaw = new Intl.DateTimeFormat('pt-BR', { weekday: 'long' }).format(now);
+        const dateRaw = new Intl.DateTimeFormat('pt-BR', {
+          day: '2-digit',
+          month: 'long',
+          year: 'numeric'
+        }).format(now);
+
+        if (dom.dayOfWeekDisplay) dom.dayOfWeekDisplay.textContent = weekdayRaw.toUpperCase();
+        if (dom.dateDisplay) dom.dateDisplay.textContent = dateRaw.toUpperCase();
+      }
+
+      /**
+       * Atualiza os indicadores visuais da proteção dupla de tela.
+       */
+      function updateProtectionStatusUI() {
+        const parts = [];
+        if (state.wakeLockActive) parts.push('Wake Lock');
+        if (state.videoPlaying) parts.push('Vídeo Loop');
+
+        const summary = parts.length > 0 ? parts.join(' + ') : 'Preparando proteção';
+
+        if (dom.wakeStatusText) {
+          dom.wakeStatusText.textContent = 'Tela Sempre Ativa';
+        }
+        if (dom.wakeMethodBadge) {
+          dom.wakeMethodBadge.textContent = `Proteção Dupla Ativa: ${summary}`;
+        }
+        if (dom.wakeDetailText) {
+          dom.wakeDetailText.textContent = `Camadas ativas: ${summary} (sem desligamento automático)`;
+        }
+      }
+
+      /**
+       * Gera dinamicamente um vídeo minúsculo (1x1 pixel) via Canvas + MediaRecorder
+       * para reprodução muda em loop contínuo como garantia contra suspensão de tela.
+       */
+      async function createTinyLoopVideoBlobUrl() {
+        if (state.videoBlobUrl) return state.videoBlobUrl;
+
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = 2;
+          canvas.height = 2;
+          const ctx = canvas.getContext('2d');
+
+          if (ctx && typeof canvas.captureStream === 'function' && typeof MediaRecorder !== 'undefined') {
+            let toggle = false;
+            const drawTick = () => {
+              ctx.fillStyle = toggle ? '#010101' : '#020202';
+              ctx.fillRect(0, 0, 2, 2);
+              toggle = !toggle;
+            };
+            drawTick();
+
+            const stream = canvas.captureStream(2);
+            const mimeCandidates = [
+              'video/webm;codecs=vp8',
+              'video/webm',
+              'video/mp4'
+            ];
+            const supportedMime = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+            const recorder = supportedMime
+              ? new MediaRecorder(stream, { mimeType: supportedMime, videoBitsPerSecond: 8000 })
+              : new MediaRecorder(stream);
+
+            const chunks = [];
+            recorder.ondataavailable = (e) => {
+              if (e.data && e.data.size > 0) chunks.push(e.data);
+            };
+
+            const recordedBlob = await new Promise((resolve) => {
+              recorder.onstop = () => {
+                stream.getTracks().forEach((t) => t.stop());
+                resolve(new Blob(chunks, { type: recorder.mimeType || 'video/webm' }));
+              };
+              recorder.start();
+              const frameInterval = setInterval(drawTick, 250);
+              setTimeout(() => {
+                clearInterval(frameInterval);
+                if (recorder.state !== 'inactive') recorder.stop();
+              }, 1100);
+            });
+
+            if (recordedBlob && recordedBlob.size > 0) {
+              state.videoBlobUrl = URL.createObjectURL(recordedBlob);
+              return state.videoBlobUrl;
+            }
+          }
+        } catch (err) {
+          console.warn('MediaRecorder indisponível, usando stream direto no vídeo:', err);
+        }
+
+        // Fallback direto via captureStream caso MediaRecorder não esteja disponível (ex.: iOS antigo)
+        try {
+          const fallbackCanvas = document.createElement('canvas');
+          fallbackCanvas.width = 2;
+          fallbackCanvas.height = 2;
+          const fCtx = fallbackCanvas.getContext('2d');
+          if (fCtx) {
+            fCtx.fillStyle = '#010101';
+            fCtx.fillRect(0, 0, 2, 2);
+            setInterval(() => {
+              fCtx.fillStyle = '#010101';
+              fCtx.fillRect(0, 0, 2, 2);
+            }, 1000);
+            if (typeof fallbackCanvas.captureStream === 'function' && dom.keepAwakeVideo) {
+              dom.keepAwakeVideo.srcObject = fallbackCanvas.captureStream(1);
+              return 'srcObject';
+            }
+          }
+        } catch (e) {
+          // Ignora
+        }
+
+        return null;
+      }
+
+      /**
+       * Camada 2: Garante que o vídeo invisível 1x1 esteja reproduzindo continuamente.
+       */
+      async function ensureKeepAwakeVideoPlaying() {
+        const video = dom.keepAwakeVideo;
+        if (!video) return;
+
+        try {
+          if (!video.src && !video.srcObject) {
+            const source = await createTinyLoopVideoBlobUrl();
+            if (source && source !== 'srcObject') {
+              video.src = source;
+            }
+          }
+
+          video.muted = true;
+          video.loop = true;
+          video.playsInline = true;
+
+          if (video.paused) {
+            await video.play();
+          }
+
+          state.videoPlaying = !video.paused;
+          updateProtectionStatusUI();
+        } catch (err) {
+          // Caso o autoplay aguarde o primeiro toque do usuário, será retomado no próximo gesto
+          state.videoPlaying = false;
+          updateProtectionStatusUI();
+        }
+      }
+
+      /**
+       * Camada 1: Solicita e renova a API Screen Wake Lock (`navigator.wakeLock.request('screen')`).
+       */
+      async function ensureScreenWakeLock() {
+        if (document.visibilityState !== 'visible') return;
+
+        try {
+          if (state.wakeLockSupported && !state.wakeLockSentinel) {
+            const sentinel = await navigator.wakeLock.request('screen');
+            state.wakeLockSentinel = sentinel;
+            state.wakeLockActive = true;
+
+            sentinel.addEventListener('release', () => {
+              state.wakeLockSentinel = null;
+              state.wakeLockActive = false;
+              updateProtectionStatusUI();
+
+              // Tenta readquirir imediatamente se a página ainda estiver visível
+              if (document.visibilityState === 'visible') {
+                setTimeout(() => {
+                  ensureScreenWakeLock();
+                  ensureKeepAwakeVideoPlaying();
+                }, 150);
+              }
+            });
+          } else if (state.wakeLockSentinel) {
+            state.wakeLockActive = true;
+          }
+        } catch (err) {
+          state.wakeLockActive = false;
+        }
+
+        updateProtectionStatusUI();
+      }
+
+      /**
+       * Ativa simultaneamente ambas as proteções (Wake Lock + Vídeo Loop).
+       */
+      async function activateDualScreenProtection() {
+        await Promise.allSettled([
+          ensureScreenWakeLock(),
+          ensureKeepAwakeVideoPlaying()
+        ]);
+      }
+
+      /**
+       * Alterna modo Tela Cheia (Fullscreen API) para uso como relógio de cabeceira/mesa.
+       */
+      async function toggleFullscreen() {
+        try {
+          if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+            const docEl = document.documentElement;
+            if (docEl.requestFullscreen) {
+              await docEl.requestFullscreen();
+            } else if (docEl.webkitRequestFullscreen) {
+              await docEl.webkitRequestFullscreen();
+            }
+            if (dom.fullscreenBtnLabel) dom.fullscreenBtnLabel.textContent = 'Sair Tela Cheia';
+          } else {
+            if (document.exitFullscreen) {
+              await document.exitFullscreen();
+            } else if (document.webkitExitFullscreen) {
+              await document.webkitExitFullscreen();
+            }
+            if (dom.fullscreenBtnLabel) dom.fullscreenBtnLabel.textContent = 'Tela Cheia';
+          }
+        } catch (err) {
+          showStatusMessage('Seu navegador não permitiu alternar a tela cheia automaticamente.', 3000);
+        }
+      }
+
+      function setControlsDrawerOpen(open) {
+        state.controlsOpen = Boolean(open);
+        if (!dom.controlsDrawer || !dom.toggleControlsBtn) return;
+
+        if (state.controlsOpen) {
+          dom.controlsDrawer.classList.remove('hidden');
+          dom.toggleControlsBtn.setAttribute('aria-expanded', 'true');
+        } else {
+          dom.controlsDrawer.classList.add('hidden');
+          dom.toggleControlsBtn.setAttribute('aria-expanded', 'false');
+        }
+      }
+
+      function bindEvents() {
+        // Seleção de cor do LED
+        dom.colorButtons.forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const selectedColor = btn.dataset.color;
+            applyColorTheme(selectedColor);
+            const label = LED_PALETTES[selectedColor]?.label || selectedColor;
+            showStatusMessage(`Cor do LED alterada para ${label}.`, 2200);
+          });
+        });
+
+        // Controle manual de brilho
+        if (dom.brightnessSlider) {
+          dom.brightnessSlider.addEventListener('input', (e) => {
+            const val = Number(e.target.value);
+            state.brightness = Number.isNaN(val) ? 100 : val;
+            applyManualBrightness();
+          });
+        }
+
+        if (dom.brightness40Btn) {
+          dom.brightness40Btn.addEventListener('click', () => {
+            state.brightness = 40;
+            applyManualBrightness();
+            showStatusMessage('Brilho manual ajustado para 40%.', 2000);
+          });
+        }
+
+        if (dom.brightness70Btn) {
+          dom.brightness70Btn.addEventListener('click', () => {
+            state.brightness = 70;
+            applyManualBrightness();
+            showStatusMessage('Brilho manual ajustado para 70%.', 2000);
+          });
+        }
+
+        if (dom.brightnessFullBtn) {
+          dom.brightnessFullBtn.addEventListener('click', () => {
+            state.brightness = 100;
+            applyManualBrightness();
+            showStatusMessage('Brilho manual no máximo (100%).', 2000);
+          });
+        }
+
+        // Alternância 12h / 24h
+        if (dom.format12hToggleBtn) {
+          dom.format12hToggleBtn.addEventListener('click', () => {
+            state.use12Hour = !state.use12Hour;
+            sync12hButton();
+            updateClock();
+            savePreferences();
+            showStatusMessage(
+              state.use12Hour ? 'Formato 12 horas (AM/PM) ativado.' : 'Formato 24 horas ativado.',
+              2200
+            );
+          });
+        }
+
+        // Botão de Tela Cheia
+        if (dom.fullscreenBtn) {
+          dom.fullscreenBtn.addEventListener('click', toggleFullscreen);
+        }
+
+        document.addEventListener('fullscreenchange', () => {
+          const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+          if (dom.fullscreenBtnLabel) {
+            dom.fullscreenBtnLabel.textContent = isFs ? 'Sair Tela Cheia' : 'Tela Cheia';
+          }
+        });
+
+        // Botões de reforço explícito da proteção de tela
+        if (dom.wakeLockStatusBtn) {
+          dom.wakeLockStatusBtn.addEventListener('click', async () => {
+            await activateDualScreenProtection();
+            showStatusMessage('Proteção dupla reforçada: tela mantida sempre acesa.', 2800);
+          });
+        }
+
+        if (dom.reinforceWakeBtn) {
+          dom.reinforceWakeBtn.addEventListener('click', async () => {
+            await activateDualScreenProtection();
+            showStatusMessage('Wake Lock e vídeo contínuo reforçados com sucesso.', 2800);
+          });
+        }
+
+        // Abrir e fechar ajustes
+        if (dom.toggleControlsBtn) {
+          dom.toggleControlsBtn.addEventListener('click', () => {
+            setControlsDrawerOpen(!state.controlsOpen);
+          });
+        }
+        if (dom.closeDrawerBtn) {
+          dom.closeDrawerBtn.addEventListener('click', () => setControlsDrawerOpen(false));
+        }
+        if (dom.closeToastBtn) {
+          dom.closeToastBtn.addEventListener('click', hideStatusMessage);
+        }
+
+        // Reativa Wake Lock + Vídeo em qualquer toque ou clique na tela
+        const rearmOnUserGesture = () => {
+          activateDualScreenProtection();
+        };
+        document.addEventListener('touchstart', rearmOnUserGesture, { passive: true });
+        document.addEventListener('click', rearmOnUserGesture, { passive: true });
+
+        // Reativa imediatamente ao voltar para a aba ou desbloquear o aparelho
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            updateClock();
+            activateDualScreenProtection();
+          }
+        });
+
+        // Monitora se o vídeo pausar por qualquer motivo e retoma automaticamente
+        if (dom.keepAwakeVideo) {
+          dom.keepAwakeVideo.addEventListener('pause', () => {
+            state.videoPlaying = false;
+            updateProtectionStatusUI();
+            if (document.visibilityState === 'visible') {
+              ensureKeepAwakeVideoPlaying();
+            }
+          });
+          dom.keepAwakeVideo.addEventListener('play', () => {
+            state.videoPlaying = true;
+            updateProtectionStatusUI();
+          });
+        }
+      }
+
+      function init() {
+        // Monta os 6 dígitos de 7 segmentos
+        mountSevenSegmentSVG(dom.hourTens);
+        mountSevenSegmentSVG(dom.hourOnes);
+        mountSevenSegmentSVG(dom.minTens);
+        mountSevenSegmentSVG(dom.minOnes);
+        mountSevenSegmentSVG(dom.secTens);
+        mountSevenSegmentSVG(dom.secOnes);
+
+        loadPreferences();
+        applyColorTheme(state.color);
+        applyManualBrightness();
+        sync12hButton();
+        updateClock();
+        bindEvents();
+
+        // Atualização precisa do relógio a cada 250ms
+        setInterval(updateClock, 250);
+
+        // Verificação periódica para garantir que Wake Lock e vídeo continuem ativos
+        setInterval(() => {
+          if (document.visibilityState === 'visible') {
+            if (!state.wakeLockSentinel) ensureScreenWakeLock();
+            if (dom.keepAwakeVideo && dom.keepAwakeVideo.paused) ensureKeepAwakeVideoPlaying();
+          }
+        }, 10000);
+
+        // Ativa proteção dupla imediatamente no carregamento
+        activateDualScreenProtection();
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+      } else {
+        init();
+      }
+    })();
+  </script>
+</body>
+</html>
